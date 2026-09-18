@@ -36,9 +36,9 @@ type backupFile struct {
 }
 
 var allProfiles = []Profile{
-	{ID: IDCloudflare, Title: "Cloudflare", Default: true, Servers: []string{"1.1.1.1", "1.0.0.1"}},
+	{ID: IDYandex, Title: "Yandex", Default: true, Servers: []string{"77.88.8.8", "77.88.8.1"}},
+	{ID: IDCloudflare, Title: "Cloudflare", Servers: []string{"1.1.1.1", "1.0.0.1"}},
 	{ID: IDGoogle, Title: "Google", Servers: []string{"8.8.8.8", "8.8.4.4"}},
-	{ID: IDYandex, Title: "Yandex", Servers: []string{"77.88.8.8", "77.88.8.1"}},
 	{ID: IDSystem, Title: "Системные DNS"},
 }
 
@@ -53,7 +53,7 @@ func NormalizeID(id string) string {
 			return p.ID
 		}
 	}
-	return IDCloudflare
+	return IDYandex
 }
 
 func ProfileByID(id string) (Profile, bool) {

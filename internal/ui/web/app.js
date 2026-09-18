@@ -122,7 +122,7 @@ function render() {
     b.disabled = !state.installed || busy;
   });
 
-  const dnsID = state.dnsProfile || "cloudflare";
+  const dnsID = state.dnsProfile || "yandex";
   document.querySelectorAll("#dnsProfile button").forEach((b) => {
     toggle(b, "active", b.dataset.id === dnsID);
     b.disabled = false;

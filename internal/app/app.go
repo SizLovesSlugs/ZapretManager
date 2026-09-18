@@ -30,6 +30,7 @@ type Config struct {
 	ServiceBoosts    map[string]bool `json:"serviceBoosts"`
 	GeoProxy         string          `json:"geoProxy"`
 	DNSProfile       string          `json:"dnsProfile"`
+	Migrations       map[string]bool `json:"migrations,omitempty"`
 }
 
 type ReleaseInfo struct {
@@ -859,6 +860,13 @@ func (a *App) SetDNSProfile(id string) (State, error) {
 	a.mu.Lock()
 	a.cfg.DNSProfile = id
 	_ = saveConfig(a.cfg)
+	a.mu.Unlock()
+	if serviceActive(zapret.QueryService()) {
+		if err := a.syncDNSToServiceState(true); err != nil {
+			return a.fail("DNS: " + err.Error())
+		}
+	}
+	a.mu.Lock()
 	a.err = ""
 	a.message = "DNS: " + title
 	st := a.snapshot()
@@ -1184,8 +1192,18 @@ func loadConfig() Config {
 		return cfg
 	}
 	parsed := Config{Channel: channelLatest}
-	_ = json.Unmarshal(data, &parsed)
-	return normalizeConfig(parsed)
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return cfg
+	}
+	mig := applyConfigMigrations(&parsed)
+	cfg = normalizeConfig(parsed)
+	if mig.needsSave {
+		_ = saveConfig(cfg)
+		if mig.dnsProfileChanged && serviceActive(zapret.QueryService()) {
+			_ = dns.SyncForService(true, cfg.DNSProfile)
+		}
+	}
+	return cfg
 }
 
 func saveConfig(cfg Config) error {

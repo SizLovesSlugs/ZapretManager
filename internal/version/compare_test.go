@@ -30,10 +30,10 @@ func TestExeNameFor(t *testing.T) {
 	if got := ExeNameFor("v1.0"); got != "ZapretManager-1.0.exe" {
 		t.Fatalf("v-prefix: %q", got)
 	}
-	if got := ExeName(); got != "ZapretManager-1.1.7.exe" {
+	if got := ExeName(); got != "ZapretManager-1.1.8.exe" {
 		t.Fatalf("current: %q", got)
 	}
-	if got := ExeNameFor("1.1.7"); got != "ZapretManager-1.1.7.exe" {
-		t.Fatalf("1.1.7: %q", got)
+	if got := ExeNameFor("1.1.8"); got != "ZapretManager-1.1.8.exe" {
+		t.Fatalf("1.1.8: %q", got)
 	}
 }
