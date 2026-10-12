@@ -45,6 +45,7 @@ func TestApplyConfigMigrationsDNSYandex118(t *testing.T) {
 			Migrations: map[string]bool{
 				migrationDNSYandex118:   true,
 				migrationGamesAll119:    true,
+				migrationGamesOnly119:   true,
 				migrationGeoHideBest119: true,
 			},
 		}
@@ -86,6 +87,7 @@ func TestApplyConfigMigrationsGames119(t *testing.T) {
 
 	cfg.GameStrategies[zapret.AllGamesStrategyID] = false
 	cfg.GameStrategies["siz-loves-dbd-1"] = true
+	cfg.GameStrategies["siz-loves-rocket-league-1"] = true
 	res2 := applyConfigMigrations(&cfg)
 	if res2.needsSave || res2.gameStrategiesChanged {
 		t.Fatalf("second run should noop: %+v", res2)
@@ -93,8 +95,37 @@ func TestApplyConfigMigrationsGames119(t *testing.T) {
 	if cfg.GameStrategies[zapret.AllGamesStrategyID] {
 		t.Fatal("turned all games back on")
 	}
-	if !cfg.GameStrategies["siz-loves-dbd-1"] {
-		t.Fatal("dbd flag changed on second run")
+	if !cfg.GameStrategies["siz-loves-dbd-1"] || !cfg.GameStrategies["siz-loves-rocket-league-1"] {
+		t.Fatal("specific game flags changed on second run")
+	}
+}
+
+func TestApplyConfigMigrationsGamesOnlyAfterAllThree(t *testing.T) {
+	cfg := Config{
+		DNSProfile: dns.IDYandex,
+		Migrations: map[string]bool{
+			migrationDNSYandex118: true,
+			migrationGamesAll119:  true,
+		},
+		GameStrategies: map[string]bool{
+			zapret.AllGamesStrategyID:   true,
+			"siz-loves-dbd-1":           true,
+			"siz-loves-rocket-league-1": true,
+		},
+	}
+	res := applyConfigMigrations(&cfg)
+	if !res.needsSave || !res.gameStrategiesChanged {
+		t.Fatalf("%+v", res)
+	}
+	for _, g := range zapret.GameStrategies() {
+		want := g.ID == zapret.AllGamesStrategyID
+		if cfg.GameStrategies[g.ID] != want {
+			t.Fatalf("%s enabled=%v want %v", g.ID, cfg.GameStrategies[g.ID], want)
+		}
+	}
+	got := normalizeGameStrategies(cfg.GameStrategies)
+	if !got[zapret.AllGamesStrategyID] || got["siz-loves-dbd-1"] || got["siz-loves-rocket-league-1"] {
+		t.Fatalf("normalized: %v", got)
 	}
 }
 
@@ -105,6 +136,7 @@ func TestApplyConfigMigrationsGeoHideBest(t *testing.T) {
 		Migrations: map[string]bool{
 			migrationDNSYandex118: true,
 			migrationGamesAll119:  true,
+			migrationGamesOnly119: true,
 		},
 	}
 	res := applyConfigMigrations(&cfg)

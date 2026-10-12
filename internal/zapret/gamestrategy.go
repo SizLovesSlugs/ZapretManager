@@ -147,6 +147,35 @@ func ResolveGameStrategy(id string) GameStrategy {
 	return DefaultGameStrategy()
 }
 
+// CoerceExclusive fills missing keys from DefaultOn, then keeps an enabled
+// exclusive strategy from running together with any other game strategy.
+func CoerceExclusive(enabled map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for _, g := range builtinGameStrategies {
+		if on, ok := enabled[g.ID]; ok {
+			out[g.ID] = on
+			continue
+		}
+		out[g.ID] = g.DefaultOn
+	}
+	exclusiveOn := false
+	for _, g := range builtinGameStrategies {
+		if g.Exclusive && out[g.ID] {
+			exclusiveOn = true
+			break
+		}
+	}
+	if !exclusiveOn {
+		return out
+	}
+	for _, g := range builtinGameStrategies {
+		if !g.Exclusive {
+			out[g.ID] = false
+		}
+	}
+	return out
+}
+
 // ResolveEnabled returns builtin strategies that are on in enabled.
 // Missing keys fall back to DefaultOn.
 func ResolveEnabled(enabled map[string]bool) []GameStrategy {

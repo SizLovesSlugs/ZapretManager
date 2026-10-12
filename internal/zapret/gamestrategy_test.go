@@ -218,6 +218,25 @@ func TestAllGamesV1(t *testing.T) {
 	}
 }
 
+func TestCoerceExclusiveTurnsOffSpecificGames(t *testing.T) {
+	got := CoerceExclusive(map[string]bool{
+		AllGamesStrategyID:          true,
+		"siz-loves-dbd-1":           true,
+		"siz-loves-rocket-league-1": true,
+	})
+	if !got[AllGamesStrategyID] || got["siz-loves-dbd-1"] || got["siz-loves-rocket-league-1"] {
+		t.Fatalf("%v", got)
+	}
+	got = CoerceExclusive(map[string]bool{
+		AllGamesStrategyID:          false,
+		"siz-loves-dbd-1":           true,
+		"siz-loves-rocket-league-1": true,
+	})
+	if got[AllGamesStrategyID] || !got["siz-loves-dbd-1"] || !got["siz-loves-rocket-league-1"] {
+		t.Fatalf("specific games should stay: %v", got)
+	}
+}
+
 func TestToggleAllGamesExclusive(t *testing.T) {
 	enabled := map[string]bool{
 		AllGamesStrategyID:          true,

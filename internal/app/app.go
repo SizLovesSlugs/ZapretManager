@@ -1207,7 +1207,12 @@ func loadConfig() Config {
 		return cfg
 	}
 	mig := applyConfigMigrations(&parsed)
+	beforeGames := cloneBoolMap(parsed.GameStrategies)
 	cfg = normalizeConfig(parsed)
+	if !sameBoolMap(beforeGames, cfg.GameStrategies) {
+		mig.needsSave = true
+		mig.gameStrategiesChanged = true
+	}
 	if mig.needsSave {
 		_ = saveConfig(cfg)
 		applyLiveMigrations(cfg, mig)
@@ -1305,15 +1310,27 @@ func (c Config) enabledGameIDs() []string {
 }
 
 func normalizeGameStrategies(cur map[string]bool) map[string]bool {
-	out := map[string]bool{}
-	for _, g := range zapret.GameStrategies() {
-		if on, ok := cur[g.ID]; ok {
-			out[g.ID] = on
-			continue
-		}
-		out[g.ID] = g.DefaultOn
+	return zapret.CoerceExclusive(cur)
+}
+
+func cloneBoolMap(in map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		out[k] = v
 	}
 	return out
+}
+
+func sameBoolMap(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if bv, ok := b[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
 }
 
 func (c Config) IsServiceBoost(id string) bool {
