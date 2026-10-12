@@ -550,7 +550,16 @@ $("btnShowLogs").onclick = async (e) => {
   await renderLogs();
 };
 
+$("btnShowStats").onclick = (e) => {
+  e.stopPropagation();
+  openStats();
+};
+
 $("closeLogs").onclick = () => toggle($("overlayLogs"), "hidden", true);
+$("closeStats").onclick = () => closeStats();
+$("overlayStats").onclick = (e) => {
+  if (e.target === $("overlayStats")) closeStats();
+};
 $("overlayLogs").onclick = (e) => {
   if (e.target === $("overlayLogs")) toggle($("overlayLogs"), "hidden", true);
 };
@@ -594,6 +603,10 @@ document.addEventListener("keydown", (e) => {
     toggle($("overlayLogs"), "hidden", true);
     return;
   }
+  if (!$("overlayStats").classList.contains("hidden")) {
+    closeStats();
+    return;
+  }
   if (!$("overlayHelp").classList.contains("hidden")) {
     toggle($("overlayHelp"), "hidden", true);
     return;
@@ -608,6 +621,84 @@ function closeMenu() {
   menuOpen = false;
   toggle($("versionMenu"), "hidden", true);
   toggle($("versionBtn"), "open", false);
+}
+
+let statsTimer = 0;
+
+function formatCount(n) {
+  const v = Math.max(0, Math.round(Number(n) || 0));
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+}
+
+function formatRate(n) {
+  const v = Number(n) || 0;
+  if (v < 10) return v.toFixed(1);
+  return formatCount(v);
+}
+
+function renderStats(st) {
+  st = st || {};
+  const ports = Array.isArray(st.ports) ? st.ports : [];
+  setText($("statsTotal"), formatCount(st.total));
+  setText($("statsRate"), formatRate(st.perSec));
+  setText($("statsTCP"), formatCount(st.tcp));
+  setText($("statsUDP"), formatCount(st.udp));
+  const filters = [];
+  if (st.filterTcp) filters.push("TCP " + st.filterTcp);
+  if (st.filterUdp) filters.push("UDP " + st.filterUdp);
+  setText($("statsFilters"), filters.join("  ·  ") || "Порты появятся из запущенной стратегии");
+  const live = $("statsLive");
+  toggle(live, "off", !st.running);
+  const err = $("statsError");
+  toggle(err, "hidden", !st.error);
+  setText(err, st.error || "");
+  const list = $("statsList");
+  if (!ports.length) {
+    const msg = st.error ? "Нет данных" : "Жду пакеты на портах фильтров…";
+    list.innerHTML = `<div class="stats-empty">${msg}</div>`;
+    return;
+  }
+  const max = Number(ports[0].count) || 1;
+  const top = list.scrollTop;
+  list.innerHTML = ports.map((p) => {
+    const count = Number(p.count) || 0;
+    const pct = Math.max(6, Math.round((count / max) * 100));
+    const cls = String(p.proto || "").toUpperCase() === "TCP" ? "tcp" : "udp";
+    const proto = cls === "tcp" ? "TCP" : "UDP";
+    return `<div class="stats-row">
+      <span class="stats-proto ${cls}">${proto}</span>
+      <span class="stats-port">${Number(p.port) || 0}</span>
+      <span class="stats-bar"><i style="width:${pct}%"></i></span>
+      <span class="stats-count">${formatCount(count)}</span>
+    </div>`;
+  }).join("");
+  list.scrollTop = top;
+}
+
+async function refreshStats(start) {
+  try {
+    const st = await call(start ? "startPacketStats" : "getPacketStats");
+    renderStats(st);
+  } catch (e) {
+    renderStats({ error: String(e), running: false, ports: [] });
+  }
+}
+
+function openStats() {
+  toggle($("overlayExtra"), "hidden", true);
+  toggle($("overlayStats"), "hidden", false);
+  if (statsTimer) clearInterval(statsTimer);
+  refreshStats(true);
+  statsTimer = setInterval(() => refreshStats(false), 700);
+}
+
+function closeStats() {
+  toggle($("overlayStats"), "hidden", true);
+  if (statsTimer) {
+    clearInterval(statsTimer);
+    statsTimer = 0;
+  }
+  call("stopPacketStats").catch(() => {});
 }
 
 function formatLogTime(value) {

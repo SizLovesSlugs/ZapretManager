@@ -10,9 +10,10 @@ type portRange struct {
 	from, to int
 }
 
-// Older Flowseal/winws builds a WinDivert UDP fragment in a 256-byte buffer.
-// Too many --wf-udp ranges overflow it, winws exits, and the service "starts then dies".
-const maxUDPFilterFragment = 240
+// winws stores the expanded WinDivert port fragment in wf_pf_*_dst.
+// Builds before June 2025 used 256 bytes and died on a long --wf-udp.
+// Current bol-van winws uses 4096; stay under that so a wide game list fits.
+const maxUDPFilterFragment = 4000
 
 func parsePortCSV(csv string) []portRange {
 	var out []portRange
@@ -87,6 +88,36 @@ func formatPortCSV(ranges []portRange) string {
 
 func compactPortCSV(csv string) string {
 	return formatPortCSV(parsePortCSV(csv))
+}
+
+func subtractPortCSV(base, remove string) string {
+	return formatPortCSV(subtractRanges(parsePortCSV(base), parsePortCSV(remove)))
+}
+
+func subtractRanges(base, remove []portRange) []portRange {
+	cur := base
+	for _, cut := range remove {
+		next := make([]portRange, 0, len(cur)+1)
+		for _, r := range cur {
+			next = append(next, subtractRange(r, cut)...)
+		}
+		cur = next
+	}
+	return compactRanges(cur)
+}
+
+func subtractRange(r, cut portRange) []portRange {
+	if cut.to < r.from || cut.from > r.to {
+		return []portRange{r}
+	}
+	var out []portRange
+	if cut.from > r.from {
+		out = append(out, portRange{r.from, cut.from - 1})
+	}
+	if cut.to < r.to {
+		out = append(out, portRange{cut.to + 1, r.to})
+	}
+	return out
 }
 
 func rangesCover(ranges []portRange, from, to int) bool {
@@ -221,6 +252,14 @@ func mergeUDPPortCSV(existing, extra string, maxFragment int) string {
 }
 
 func mergeWfUDP(args []string, extraCSV string) []string {
+	return mergeWfPorts(args, "--wf-udp=", extraCSV)
+}
+
+func mergeWfTCP(args []string, extraCSV string) []string {
+	return mergeWfPorts(args, "--wf-tcp=", extraCSV)
+}
+
+func mergeWfPorts(args []string, prefix, extraCSV string) []string {
 	extraCSV = compactPortCSV(extraCSV)
 	if extraCSV == "" {
 		return args
@@ -228,24 +267,36 @@ func mergeWfUDP(args []string, extraCSV string) []string {
 	out := append([]string(nil), args...)
 	found := false
 	for i, a := range out {
-		if !strings.HasPrefix(a, "--wf-udp=") {
+		if !strings.HasPrefix(a, prefix) {
 			continue
 		}
-		cur := strings.TrimPrefix(a, "--wf-udp=")
-		out[i] = "--wf-udp=" + mergeUDPPortCSV(cur, extraCSV, maxUDPFilterFragment)
+		cur := strings.TrimPrefix(a, prefix)
+		out[i] = prefix + mergeUDPPortCSV(cur, extraCSV, maxUDPFilterFragment)
 		found = true
 	}
 	if !found {
-		out = append([]string{"--wf-udp=" + mergeUDPPortCSV("", extraCSV, maxUDPFilterFragment)}, out...)
+		out = append([]string{prefix + mergeUDPPortCSV("", extraCSV, maxUDPFilterFragment)}, out...)
 	}
 	return out
 }
 
 func joinGameUDP(games []GameStrategy) string {
+	return joinGamePorts(games, true)
+}
+
+func joinGameTCP(games []GameStrategy) string {
+	return joinGamePorts(games, false)
+}
+
+func joinGamePorts(games []GameStrategy, udp bool) string {
 	var parts []string
 	for _, g := range games {
-		if g.UDPPorts != "" {
-			parts = append(parts, g.UDPPorts)
+		ports := g.TCPPorts
+		if udp {
+			ports = g.UDPPorts
+		}
+		if ports != "" {
+			parts = append(parts, ports)
 		}
 	}
 	return compactPortCSV(strings.Join(parts, ","))

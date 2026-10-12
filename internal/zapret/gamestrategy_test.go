@@ -14,7 +14,10 @@ func TestInjectGameStrategy(t *testing.T) {
 		"--filter-tcp=443",
 		"--dpi-desync=fake",
 	}
-	g := DefaultGameStrategy()
+	g, ok := GameStrategyByID("siz-loves-dbd-1")
+	if !ok {
+		t.Fatal("missing dbd")
+	}
 	out := InjectGameStrategy(args, root, g)
 	if !strings.Contains(out[1], "7771-8000") || !strings.Contains(out[1], "61456") {
 		t.Fatalf("wf-udp not merged: %s", out[1])
@@ -39,10 +42,12 @@ func TestInjectGameStrategiesMultiple(t *testing.T) {
 	root := `C:\Zapret`
 	args := []string{"--wf-udp=443"}
 	var games []GameStrategy
-	for _, g := range GameStrategies() {
-		if g.DefaultOn {
-			games = append(games, g)
+	for _, id := range []string{"siz-loves-dbd-1", "siz-loves-rocket-league-1"} {
+		g, ok := GameStrategyByID(id)
+		if !ok {
+			t.Fatalf("missing %s", id)
 		}
+		games = append(games, g)
 	}
 	if len(games) < 2 {
 		t.Fatal("expected at least two default-on game strategies")
@@ -126,6 +131,124 @@ func TestInjectDbDv1Profile(t *testing.T) {
 	if strings.Contains(joined, "udplen") || strings.Contains(joined, "ipfrag") || strings.Contains(joined, "hopbyhop") {
 		t.Fatalf("unexpected desync extras: %s", joined)
 	}
+}
+
+func TestAllGamesV1(t *testing.T) {
+	if GameStrategies()[0].ID != AllGamesStrategyID {
+		t.Fatal("all games must be the first game strategy")
+	}
+	g, ok := GameStrategyByID(AllGamesStrategyID)
+	if !ok {
+		t.Fatal("missing all games")
+	}
+	if g.Name != "Siz Loves all games v1" {
+		t.Fatalf("name %q", g.Name)
+	}
+	for _, port := range []int{88, 1024, 2407, 2409, 3400, 3478, 4300, 4502, 7798, 7777, 8085, 12000, 19293, 19345, 27015, 50101, 61456, 65535} {
+		if !portCSVCovers(g.UDPPorts, port) && !portCSVCovers(g.TCPPorts, port) {
+			t.Fatalf("original strategy lost port %d udp=%s tcp=%s", port, g.UDPPorts, g.TCPPorts)
+		}
+	}
+	for _, port := range []int{7798, 7777, 3400, 7000, 8500, 61456} {
+		if !portCSVCovers(g.UDPPorts, port) {
+			t.Fatalf("udp %s does not cover %d", g.UDPPorts, port)
+		}
+	}
+	for _, port := range []int{2408, 4500, 4501, 19294, 50000, 50100} {
+		if portCSVCovers(g.UDPPorts, port) {
+			t.Fatalf("udp %s should keep original gap at %d", g.UDPPorts, port)
+		}
+	}
+	for _, port := range []int{2099, 3478, 6000, 8000, 8085, 8100, 8903, 25565, 27015, 27036, 50001, 60442} {
+		if !portCSVCovers(g.TCPPorts, port) {
+			t.Fatalf("tcp %s does not cover %d", g.TCPPorts, port)
+		}
+	}
+
+	root := `C:\Zapret`
+	args := []string{
+		"--wf-tcp=80,443",
+		"--wf-udp=443,19294-19344,50000-50100",
+	}
+	out := InjectGameStrategy(args, root, g)
+	joined := strings.Join(out, " ")
+	if strings.Count(joined, "--new") != 2 {
+		t.Fatalf("want udp and tcp blocks: %s", joined)
+	}
+	fake := filepath.Join(BinDir(root), "stun.bin")
+	if strings.Count(joined, fake) != 2 {
+		t.Fatalf("stun.bin path: %s", joined)
+	}
+	if strings.Contains(joined, "/opt/zapret") || strings.Contains(joined, "hopbyhop") {
+		t.Fatalf("linux-only args: %s", joined)
+	}
+	if strings.Contains(joined, "repeats") || strings.Contains(joined, "autottl") || strings.Contains(joined, "quic_initial") {
+		t.Fatalf("other games must keep the openwrt profile: %s", joined)
+	}
+	for _, want := range []string{
+		"--dpi-desync=fake",
+		"--dpi-desync-cutoff=d2",
+		"--dpi-desync-any-protocol=1",
+		"--dpi-desync=multisplit",
+		"--dpi-desync-cutoff=n5",
+		"--dpi-desync-split-seqovl=582",
+		"--dpi-desync-split-pos=1",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %s in %s", want, joined)
+		}
+	}
+	wfUDP := argValue(out, "--wf-udp=")
+	wfTCP := argValue(out, "--wf-tcp=")
+	if estimateUDPFilterFragment(parsePortCSV(wfUDP)) > maxUDPFilterFragment {
+		t.Fatalf("wf-udp too long: %s", wfUDP)
+	}
+	if estimateUDPFilterFragment(parsePortCSV(wfTCP)) > maxUDPFilterFragment {
+		t.Fatalf("wf-tcp too long: %s", wfTCP)
+	}
+	for _, port := range []int{443, 88, 2000, 61458, 19300} {
+		if !portCSVCovers(wfUDP, port) {
+			t.Fatalf("wf-udp %s does not cover %d", wfUDP, port)
+		}
+	}
+	for _, port := range []int{80, 443, 2099, 25565, 60442, 6000} {
+		if !portCSVCovers(wfTCP, port) {
+			t.Fatalf("wf-tcp %s does not cover %d", wfTCP, port)
+		}
+	}
+}
+
+func TestToggleAllGamesExclusive(t *testing.T) {
+	enabled := map[string]bool{
+		AllGamesStrategyID:          true,
+		"siz-loves-dbd-1":           false,
+		"siz-loves-rocket-league-1": false,
+	}
+	got := ToggleGameStrategies(enabled, "siz-loves-dbd-1")
+	if !got["siz-loves-dbd-1"] || got[AllGamesStrategyID] || got["siz-loves-rocket-league-1"] {
+		t.Fatalf("dbd on: %v", got)
+	}
+	got = ToggleGameStrategies(got, AllGamesStrategyID)
+	if !got[AllGamesStrategyID] || got["siz-loves-dbd-1"] || got["siz-loves-rocket-league-1"] {
+		t.Fatalf("all games on: %v", got)
+	}
+	got = ToggleGameStrategies(got, "siz-loves-rocket-league-1")
+	if !got["siz-loves-rocket-league-1"] || got[AllGamesStrategyID] {
+		t.Fatalf("rocket league on: %v", got)
+	}
+	got = ToggleGameStrategies(got, "siz-loves-dbd-1")
+	if !got["siz-loves-dbd-1"] || !got["siz-loves-rocket-league-1"] || got[AllGamesStrategyID] {
+		t.Fatalf("specific strategies together: %v", got)
+	}
+}
+
+func argValue(args []string, prefix string) string {
+	for _, a := range args {
+		if strings.HasPrefix(a, prefix) {
+			return strings.TrimPrefix(a, prefix)
+		}
+	}
+	return ""
 }
 
 func TestCompactPortCSV(t *testing.T) {

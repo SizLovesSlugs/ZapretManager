@@ -14,6 +14,7 @@ import (
 	"zapret-manager/internal/admin"
 	"zapret-manager/internal/app"
 	"zapret-manager/internal/version"
+	"zapret-manager/internal/zapret"
 )
 
 //go:embed web/*
@@ -51,6 +52,7 @@ func Run(a *app.App) error {
 		admin.ErrorBox(version.Title(), "Не удалось открыть окно. Установите Microsoft Edge WebView2 Runtime.")
 		return errWebView
 	}
+	defer zapret.StopPacketMonitor()
 	defer w.Destroy()
 	paintWindowDark(w.Window())
 	enableDarkTitleBar(w.Window())
@@ -77,6 +79,9 @@ func Run(a *app.App) error {
 	_ = w.Bind("stopZapret", a.Stop)
 	_ = w.Bind("removeZapret", a.Remove)
 	_ = w.Bind("getLogs", a.GetLogs)
+	_ = w.Bind("startPacketStats", a.StartPacketStats)
+	_ = w.Bind("getPacketStats", a.GetPacketStats)
+	_ = w.Bind("stopPacketStats", a.StopPacketStats)
 	_ = w.Bind("clearLogs", a.ClearLogs)
 	_ = w.Bind("logError", a.LogError)
 	_ = w.Bind("openURL", admin.OpenURL)

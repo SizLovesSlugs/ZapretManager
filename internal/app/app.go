@@ -52,33 +52,33 @@ type GeoProxyInfo struct {
 }
 
 type State struct {
-	Admin            bool                `json:"admin"`
-	InstallDir       string              `json:"installDir"`
-	Installed        bool                `json:"installed"`
-	LocalVersion     string              `json:"localVersion"`
-	LatestVersion    string              `json:"latestVersion"`
-	TargetVersion    string              `json:"targetVersion"`
-	Channel          string              `json:"channel"`
-	FollowLatest     bool                `json:"followLatest"`
-	VersionLabel     string              `json:"versionLabel"`
-	Releases         []ReleaseInfo       `json:"releases"`
-	Service          zapret.ServiceState    `json:"service"`
-	Strategies       []zapret.Strategy      `json:"strategies"`
-	GameStrategies   []zapret.GameStrategy  `json:"gameStrategies"`
-	Selected         string                 `json:"selected"`
-	SelectedGames    []string               `json:"selectedGames"`
-	GameFilter       zapret.GameFilter      `json:"gameFilter"`
-	TelegramWebBoost bool                   `json:"telegramWebBoost"`
-	GameBoost        bool                   `json:"gameBoost"`
-	ServiceBoosts    []ServiceBoostInfo     `json:"serviceBoosts"`
-	GeoProxy         GeoProxyInfo           `json:"geoProxy"`
-	DNSProfile       string                 `json:"dnsProfile"`
-	DNSProfiles      []dns.Profile          `json:"dnsProfiles"`
-	Busy             bool                   `json:"busy"`
-	Progress         float64                `json:"progress"`
-	Message          string                 `json:"message"`
-	Error            string                 `json:"error"`
-	AppUpdateReady   bool                   `json:"appUpdateReady"`
+	Admin            bool                  `json:"admin"`
+	InstallDir       string                `json:"installDir"`
+	Installed        bool                  `json:"installed"`
+	LocalVersion     string                `json:"localVersion"`
+	LatestVersion    string                `json:"latestVersion"`
+	TargetVersion    string                `json:"targetVersion"`
+	Channel          string                `json:"channel"`
+	FollowLatest     bool                  `json:"followLatest"`
+	VersionLabel     string                `json:"versionLabel"`
+	Releases         []ReleaseInfo         `json:"releases"`
+	Service          zapret.ServiceState   `json:"service"`
+	Strategies       []zapret.Strategy     `json:"strategies"`
+	GameStrategies   []zapret.GameStrategy `json:"gameStrategies"`
+	Selected         string                `json:"selected"`
+	SelectedGames    []string              `json:"selectedGames"`
+	GameFilter       zapret.GameFilter     `json:"gameFilter"`
+	TelegramWebBoost bool                  `json:"telegramWebBoost"`
+	GameBoost        bool                  `json:"gameBoost"`
+	ServiceBoosts    []ServiceBoostInfo    `json:"serviceBoosts"`
+	GeoProxy         GeoProxyInfo          `json:"geoProxy"`
+	DNSProfile       string                `json:"dnsProfile"`
+	DNSProfiles      []dns.Profile         `json:"dnsProfiles"`
+	Busy             bool                  `json:"busy"`
+	Progress         float64               `json:"progress"`
+	Message          string                `json:"message"`
+	Error            string                `json:"error"`
+	AppUpdateReady   bool                  `json:"appUpdateReady"`
 }
 
 type App struct {
@@ -465,12 +465,8 @@ func (a *App) SelectGameStrategy(id string) (State, error) {
 	if a.cfg.GameStrategies == nil {
 		a.cfg.GameStrategies = map[string]bool{}
 	}
-	cur, ok := a.cfg.GameStrategies[gs.ID]
-	if !ok {
-		cur = gs.DefaultOn
-	}
-	next := !cur
-	a.cfg.GameStrategies[gs.ID] = next
+	a.cfg.GameStrategies = zapret.ToggleGameStrategies(a.cfg.GameStrategies, gs.ID)
+	next := a.cfg.GameStrategies[gs.ID]
 	a.cfg.LastGameStrategy = ""
 	_ = saveConfig(a.cfg)
 	a.invalidateStateCache()
@@ -1112,6 +1108,21 @@ func (a *App) setProgress(p float64, msg string) {
 	a.mu.Unlock()
 }
 
+func (a *App) StartPacketStats() zapret.PacketStats {
+	if !serviceActive(zapret.QueryService()) {
+		return zapret.PacketStats{Error: "Служба не запущена"}
+	}
+	return zapret.StartPacketMonitor(zapret.DefaultInstallDir(), zapret.CurrentCmdLine())
+}
+
+func (a *App) GetPacketStats() zapret.PacketStats {
+	return zapret.PacketMonitorStats()
+}
+
+func (a *App) StopPacketStats() {
+	zapret.StopPacketMonitor()
+}
+
 func (a *App) GetLogs() LogsView {
 	if a.log == nil {
 		return LogsView{Path: zapret.LogFile(), Entries: []LogEntry{}}
@@ -1199,11 +1210,39 @@ func loadConfig() Config {
 	cfg = normalizeConfig(parsed)
 	if mig.needsSave {
 		_ = saveConfig(cfg)
-		if mig.dnsProfileChanged && serviceActive(zapret.QueryService()) {
-			_ = dns.SyncForService(true, cfg.DNSProfile)
-		}
+		applyLiveMigrations(cfg, mig)
 	}
 	return cfg
+}
+
+func applyLiveMigrations(cfg Config, mig configMigrationResult) {
+	if mig.geoProxyChanged && serviceActive(zapret.QueryService()) {
+		_ = hosts.ApplyAll(cfg.hostsEnabledMap(), cfg.GeoProxyIP())
+	}
+	if !mig.dnsProfileChanged && !mig.gameStrategiesChanged {
+		return
+	}
+	if !serviceActive(zapret.QueryService()) {
+		return
+	}
+	if mig.dnsProfileChanged {
+		_ = dns.SyncForService(true, cfg.DNSProfile)
+	}
+	if !mig.gameStrategiesChanged || !cfg.IsGameBoost() {
+		return
+	}
+	dir := zapret.DefaultInstallDir()
+	if !zapret.IsInstalled(dir) {
+		return
+	}
+	name := strings.TrimSpace(cfg.LastStrategy)
+	if name == "" {
+		name = zapret.QueryService().Strategy
+	}
+	if name == "" {
+		return
+	}
+	_ = zapret.EnableService(dir, name, zapret.ResolveEnabled(cfg.GameStrategies))
 }
 
 func saveConfig(cfg Config) error {

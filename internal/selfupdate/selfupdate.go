@@ -90,6 +90,10 @@ func Prepare(ctx context.Context, busy func() bool) (string, error) {
 	if asset.URL == "" || asset.Digest == "" {
 		return "", nil
 	}
+	// A local build can be ahead of GitHub. Never replace it with an older release.
+	if remoteOlderThanLocal(asset.Tag) {
+		return "", nil
+	}
 	local, err := github.FileSHA256(exe)
 	if err != nil {
 		return "", err
@@ -135,6 +139,14 @@ func Prepare(ctx context.Context, busy func() bool) (string, error) {
 		return "", err
 	}
 	return dest, nil
+}
+
+func remoteOlderThanLocal(remote string) bool {
+	remote = strings.TrimSpace(remote)
+	if remote == "" {
+		return true
+	}
+	return version.Compare(remote, version.Version) < 0
 }
 
 func verifyPE(path string) error {

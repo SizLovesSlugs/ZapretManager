@@ -3,13 +3,38 @@
     {
       "id": "geohide-1",
       "name": "GeoHide 1",
-      "ip": "45.88.174.254",
+      "ip": "45.13.237.213",
       "default": true
     },
     {
       "id": "geohide-2",
       "name": "GeoHide 2",
-      "ip": "37.230.192.51"
+      "ip": "5.175.161.40"
+    },
+    {
+      "id": "geohide-3",
+      "name": "GeoHide 3",
+      "ip": "5.175.161.3"
+    },
+    {
+      "id": "geohide-4",
+      "name": "GeoHide 4",
+      "ip": "143.20.64.192"
+    },
+    {
+      "id": "geohide-5",
+      "name": "GeoHide 5",
+      "ip": "193.233.112.67"
+    },
+    {
+      "id": "geohide-6",
+      "name": "GeoHide 6",
+      "ip": "193.233.112.88"
+    },
+    {
+      "id": "geohide-7",
+      "name": "GeoHide 7",
+      "ip": "193.233.112.68"
     }
   ]
 }

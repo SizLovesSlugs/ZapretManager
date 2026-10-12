@@ -18,10 +18,13 @@ var defaultProxiesJSON []byte
 
 const (
 	ProxyToken     = "PROXY"
-	DefaultProxyIP = "45.88.174.254"
+	DefaultProxyIP = "45.13.237.213"
 	proxyProbePort = "443"
 	proxyProbeSNI  = "chatgpt.com"
-	proxyProbeWait = 2500 * time.Millisecond
+	// Dial fails fast on a blackholed host. The TLS cap stays above the slowest
+	// working GeoHide handshake measured here (~200ms) and well under the old 2.5s wait.
+	proxyDialWait  = 400 * time.Millisecond
+	proxyProbeWait = 900 * time.Millisecond
 )
 
 type Proxy struct {
@@ -159,8 +162,19 @@ func ProbeTCP(ip, port string, timeout time.Duration) (bool, int) {
 // ProbeTLS dials :443 and completes a TLS handshake with SNI.
 // TCP open is not enough: GeoHide reverse proxies often accept 443 then RST HTTPS.
 func ProbeTLS(ip, port, sni string, timeout time.Duration) (bool, int) {
+	if timeout <= 0 {
+		timeout = proxyProbeWait
+	}
 	start := time.Now()
-	dialer := net.Dialer{Timeout: timeout}
+	dialTimeout := timeout
+	if dialTimeout > proxyDialWait {
+		dialTimeout = proxyDialWait
+	}
+	dialer := net.Dialer{
+		Timeout:       dialTimeout,
+		KeepAlive:     -1,
+		FallbackDelay: -1, // IP literals; skip the 300ms IPv6 fallback wait
+	}
 	raw, err := dialer.Dial("tcp", net.JoinHostPort(ip, port))
 	if err != nil {
 		return false, -1

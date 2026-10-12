@@ -8,12 +8,23 @@ import (
 
 const defaultFakeUDP = "quic_initial_www_google_com.bin"
 
-// GameStrategy is injected into the main winws arg list as an extra --new block.
+const (
+	stunBin            = "stun.bin"
+	AllGamesStrategyID = "siz-loves-all-games-1"
+	allGamesUDP        = "88,1024-2407,2409-4499,4502-19293,19345-49999,50101-65535"
+	allGamesTCP        = "2099,2802,2302,2502,3478-3480,3724,6000-8000,8085,8090,8100,8903,8904,25565,27015-27030,27036-27037,35500-35600,50001,60442"
+)
+
+// GameStrategy is injected into the main winws arg list as extra --new blocks.
 type GameStrategy struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	UDPPorts  string `json:"udpPorts"`
+	TCPPorts  string `json:"tcpPorts,omitempty"`
 	DefaultOn bool   `json:"defaultOn"`
+	// Exclusive turns every other game strategy off when this one is enabled.
+	// Enabling any other strategy turns exclusive ones off.
+	Exclusive bool   `json:"-"`
 	FakeUDP   string `json:"-"` // filename under bin/
 	Desync    string `json:"-"`
 	AutoTTL   string `json:"-"`
@@ -22,14 +33,40 @@ type GameStrategy struct {
 	Cutoff    string `json:"-"`
 	UDPLenInc int    `json:"-"`
 	IPFragPos int    `json:"-"`
+	// KeepProfile leaves zero Repeats and empty TTL/AutoTTL as specified.
+	KeepProfile    bool   `json:"-"`
+	TCPDesync      string `json:"-"`
+	TCPCutoff      string `json:"-"`
+	TCPAnyProtocol bool   `json:"-"`
+	TCPSeqovl      int    `json:"-"`
+	TCPSplitPos    int    `json:"-"`
+	TCPPattern     string `json:"-"` // filename under bin/
 }
 
 var builtinGameStrategies = []GameStrategy{
 	{
+		ID:             AllGamesStrategyID,
+		Name:           "Siz Loves all games v1",
+		UDPPorts:       allGamesUDP,
+		TCPPorts:       allGamesTCP,
+		DefaultOn:      true,
+		Exclusive:      true,
+		FakeUDP:        stunBin,
+		Desync:         "fake",
+		Cutoff:         "d2",
+		KeepProfile:    true,
+		TCPDesync:      "multisplit",
+		TCPCutoff:      "n5",
+		TCPAnyProtocol: true,
+		TCPSeqovl:      582,
+		TCPSplitPos:    1,
+		TCPPattern:     stunBin,
+	},
+	{
 		ID:        "siz-loves-dbd-1",
 		Name:      "Siz Loves DbD v1",
 		UDPPorts:  "7771-8000,61456,61457",
-		DefaultOn: true,
+		DefaultOn: false,
 		FakeUDP:   defaultFakeUDP,
 		Desync:    "fake",
 		AutoTTL:   "6",
@@ -40,13 +77,49 @@ var builtinGameStrategies = []GameStrategy{
 		ID:        "siz-loves-rocket-league-1",
 		Name:      "Siz Loves Rocket League v1",
 		UDPPorts:  "7700-8100,7000-9000,3400-3500,4300-4400,27000-27100,12000-13000",
-		DefaultOn: true,
+		DefaultOn: false,
 		FakeUDP:   defaultFakeUDP,
 		Desync:    "fake",
 		AutoTTL:   "6",
 		Repeats:   12,
 		Cutoff:    "n4",
 	},
+}
+
+// ToggleGameStrategies flips id. The all-games strategy and the specific
+// strategies cannot be on together: enabling one side disables the other.
+func ToggleGameStrategies(enabled map[string]bool, id string) map[string]bool {
+	g, ok := GameStrategyByID(id)
+	if !ok {
+		return enabled
+	}
+	cur := map[string]bool{}
+	for _, s := range builtinGameStrategies {
+		if on, ok := enabled[s.ID]; ok {
+			cur[s.ID] = on
+			continue
+		}
+		cur[s.ID] = s.DefaultOn
+	}
+	next := !cur[g.ID]
+	cur[g.ID] = next
+	if !next {
+		return cur
+	}
+	if g.Exclusive {
+		for _, s := range builtinGameStrategies {
+			if s.ID != g.ID {
+				cur[s.ID] = false
+			}
+		}
+		return cur
+	}
+	for _, s := range builtinGameStrategies {
+		if s.Exclusive {
+			cur[s.ID] = false
+		}
+	}
+	return cur
 }
 
 func GameStrategies() []GameStrategy {
@@ -96,16 +169,37 @@ func InjectGameStrategies(args []string, root string, games []GameStrategy) []st
 		return args
 	}
 	out := mergeWfUDP(args, joinGameUDP(groups))
+	out = mergeWfTCP(out, joinGameTCP(groups))
 	for _, g := range groups {
 		out = appendGameDesync(out, root, g)
 	}
 	return out
 }
 
-// InjectGameStrategy merges UDP ports into --wf-udp and appends a Windows-adapted
-// game --new block. OpenWRT hopbyhop6 is dropped (unsupported in winws).
+// InjectGameStrategy merges game ports into --wf-udp/--wf-tcp and appends
+// Windows-adapted --new blocks. OpenWRT paths become bin\, and hopbyhop6 is dropped.
 func InjectGameStrategy(args []string, root string, g GameStrategy) []string {
 	return InjectGameStrategies(args, root, []GameStrategy{g})
+}
+
+func (g GameStrategy) binFiles() []string {
+	g = g.normalized()
+	seen := map[string]bool{}
+	var names []string
+	add := func(name string) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	if g.UDPPorts != "" {
+		add(g.FakeUDP)
+	}
+	if g.TCPPorts != "" {
+		add(g.TCPPattern)
+	}
+	return names
 }
 
 func (g GameStrategy) normalized() GameStrategy {
@@ -115,14 +209,16 @@ func (g GameStrategy) normalized() GameStrategy {
 	if g.Desync == "" {
 		g.Desync = "fake"
 	}
-	if g.Repeats <= 0 {
-		g.Repeats = 12
-	}
-	if g.Cutoff == "" {
-		g.Cutoff = "n2"
-	}
-	if g.AutoTTL == "" && g.TTL == "" {
-		g.AutoTTL = "2"
+	if !g.KeepProfile {
+		if g.Repeats <= 0 {
+			g.Repeats = 12
+		}
+		if g.Cutoff == "" {
+			g.Cutoff = "n2"
+		}
+		if g.AutoTTL == "" && g.TTL == "" {
+			g.AutoTTL = "2"
+		}
 	}
 	return g
 }
@@ -138,34 +234,56 @@ func (g GameStrategy) profileKey() string {
 		g.Cutoff,
 		strconv.Itoa(g.UDPLenInc),
 		strconv.Itoa(g.IPFragPos),
+		g.TCPDesync,
+		g.TCPCutoff,
+		strconv.Itoa(g.TCPSeqovl),
+		strconv.Itoa(g.TCPSplitPos),
+		g.TCPPattern,
+		strconv.FormatBool(g.TCPAnyProtocol),
+		strconv.FormatBool(g.KeepProfile),
 	}, "|")
 }
 
 func mergeGameGroups(games []GameStrategy) []GameStrategy {
 	type acc struct {
-		g     GameStrategy
-		ports []string
+		g   GameStrategy
+		udp []string
+		tcp []string
 	}
 	order := make([]string, 0, len(games))
 	byProfile := map[string]*acc{}
 	for _, g := range games {
-		ports := compactPortCSV(g.UDPPorts)
-		if ports == "" {
+		udp := compactPortCSV(g.UDPPorts)
+		tcp := compactPortCSV(g.TCPPorts)
+		if udp == "" && tcp == "" {
 			continue
 		}
 		g = g.normalized()
 		key := g.profileKey()
 		if cur, ok := byProfile[key]; ok {
-			cur.ports = append(cur.ports, ports)
+			if udp != "" {
+				cur.udp = append(cur.udp, udp)
+			}
+			if tcp != "" {
+				cur.tcp = append(cur.tcp, tcp)
+			}
 			continue
 		}
-		byProfile[key] = &acc{g: g, ports: []string{ports}}
+		var udpPorts, tcpPorts []string
+		if udp != "" {
+			udpPorts = []string{udp}
+		}
+		if tcp != "" {
+			tcpPorts = []string{tcp}
+		}
+		byProfile[key] = &acc{g: g, udp: udpPorts, tcp: tcpPorts}
 		order = append(order, key)
 	}
 	out := make([]GameStrategy, 0, len(order))
 	for _, key := range order {
 		cur := byProfile[key]
-		cur.g.UDPPorts = compactPortCSV(strings.Join(cur.ports, ","))
+		cur.g.UDPPorts = compactPortCSV(strings.Join(cur.udp, ","))
+		cur.g.TCPPorts = compactPortCSV(strings.Join(cur.tcp, ","))
 		out = append(out, cur.g)
 	}
 	return out
@@ -173,6 +291,20 @@ func mergeGameGroups(games []GameStrategy) []GameStrategy {
 
 func appendGameDesync(args []string, root string, g GameStrategy) []string {
 	g = g.normalized()
+	if g.UDPPorts != "" {
+		if g.KeepProfile {
+			args = appendExplicitUDP(args, root, g)
+		} else {
+			args = appendLegacyUDP(args, root, g)
+		}
+	}
+	if g.TCPPorts != "" {
+		args = appendExplicitTCP(args, root, g)
+	}
+	return args
+}
+
+func appendLegacyUDP(args []string, root string, g GameStrategy) []string {
 	fakePath := filepath.Join(BinDir(root), g.FakeUDP)
 	out := append(args,
 		"--new",
@@ -199,4 +331,46 @@ func appendGameDesync(args []string, root string, g GameStrategy) []string {
 		"--dpi-desync-fake-unknown-udp="+fakePath,
 		"--dpi-desync-cutoff="+g.Cutoff,
 	)
+}
+
+func appendExplicitUDP(args []string, root string, g GameStrategy) []string {
+	out := append(args,
+		"--new",
+		"--filter-udp="+g.UDPPorts,
+		"--dpi-desync="+g.Desync,
+	)
+	if g.Cutoff != "" {
+		out = append(out, "--dpi-desync-cutoff="+g.Cutoff)
+	}
+	out = append(out, "--dpi-desync-any-protocol=1")
+	if g.FakeUDP != "" {
+		out = append(out, "--dpi-desync-fake-unknown-udp="+filepath.Join(BinDir(root), g.FakeUDP))
+	}
+	return out
+}
+
+func appendExplicitTCP(args []string, root string, g GameStrategy) []string {
+	out := append(args,
+		"--new",
+		"--filter-tcp="+g.TCPPorts,
+	)
+	if g.TCPAnyProtocol {
+		out = append(out, "--dpi-desync-any-protocol=1")
+	}
+	if g.TCPCutoff != "" {
+		out = append(out, "--dpi-desync-cutoff="+g.TCPCutoff)
+	}
+	if g.TCPDesync != "" {
+		out = append(out, "--dpi-desync="+g.TCPDesync)
+	}
+	if g.TCPSeqovl > 0 {
+		out = append(out, "--dpi-desync-split-seqovl="+strconv.Itoa(g.TCPSeqovl))
+	}
+	if g.TCPSplitPos > 0 {
+		out = append(out, "--dpi-desync-split-pos="+strconv.Itoa(g.TCPSplitPos))
+	}
+	if g.TCPPattern != "" {
+		out = append(out, "--dpi-desync-split-seqovl-pattern="+filepath.Join(BinDir(root), g.TCPPattern))
+	}
+	return out
 }

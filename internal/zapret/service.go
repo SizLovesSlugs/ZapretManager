@@ -229,13 +229,15 @@ func createAndStart(m *mgr.Mgr, exe string, args []string, strategyName string) 
 func checkGameBins(root string, games []GameStrategy) error {
 	seen := map[string]bool{}
 	for _, g := range mergeGameGroups(games) {
-		if seen[g.FakeUDP] {
-			continue
-		}
-		seen[g.FakeUDP] = true
-		path := filepath.Join(BinDir(root), g.FakeUDP)
-		if _, err := os.Stat(path); err != nil {
-			return fmt.Errorf("игровая стратегия %s: нет файла %s", g.Name, g.FakeUDP)
+		for _, name := range g.binFiles() {
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			path := filepath.Join(BinDir(root), name)
+			if _, err := os.Stat(path); err != nil {
+				return fmt.Errorf("игровая стратегия %s: нет файла %s", g.Name, name)
+			}
 		}
 	}
 	return nil
@@ -423,6 +425,23 @@ func readCmdLineFingerprint() string {
 		return ""
 	}
 	return v
+}
+
+// CurrentCmdLine is the winws command line of the running service.
+func CurrentCmdLine() string {
+	if v := readCmdLineFingerprint(); v != "" {
+		return v
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+ServiceName, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("ImagePath")
+	if err != nil {
+		return ""
+	}
+	return compactCmdLine(v)
 }
 
 func updateServiceCmdLine(s *mgr.Service, cmdline string) error {

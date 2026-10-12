@@ -113,24 +113,35 @@ func TestParseProxiesJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) < 2 {
-		t.Fatalf("proxies=%d", len(list))
+	want := []string{
+		"45.13.237.213",
+		"5.175.161.40",
+		"5.175.161.3",
+		"143.20.64.192",
+		"193.233.112.67",
+		"193.233.112.88",
+		"193.233.112.68",
 	}
-	var def Proxy
-	for _, p := range list {
+	if len(list) != len(want) {
+		t.Fatalf("proxies=%d want %d", len(list), len(want))
+	}
+	defaults := 0
+	for i, p := range list {
+		if p.IP != want[i] {
+			t.Fatalf("proxy[%d]=%s want %s", i, p.IP, want[i])
+		}
 		if p.Default {
-			def = p
-			break
+			defaults++
+			if p.IP != DefaultProxyIP {
+				t.Fatalf("default ip=%s want %s", p.IP, DefaultProxyIP)
+			}
 		}
 	}
-	if def.IP != DefaultProxyIP {
-		t.Fatalf("default ip=%s want %s", def.IP, DefaultProxyIP)
-	}
-	if def.IP != "45.88.174.254" {
-		t.Fatalf("unexpected default proxy %s", def.IP)
+	if defaults != 1 {
+		t.Fatalf("defaults=%d", defaults)
 	}
 	for _, p := range list {
-		if p.IP == "95.182.120.241" || p.IP == "45.155.204.190" {
+		if p.IP == "95.182.120.241" || p.IP == "45.155.204.190" || p.IP == "45.88.174.254" || p.IP == "37.230.192.51" {
 			t.Fatalf("retired proxy still shipped: %s", p.IP)
 		}
 	}

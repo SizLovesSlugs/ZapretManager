@@ -129,7 +129,7 @@
           <button id="proxyBtn" class="proxy-btn" type="button">
             <span>
               <strong id="proxyName">GeoHide 1</strong>
-              <small id="proxyIP">45.88.174.254</small>
+              <small id="proxyIP">45.13.237.213</small>
             </span>
             <i class="chevron"></i>
           </button>
@@ -150,6 +150,7 @@
         </section>
 
         <button id="btnShowLogs" class="modal-action" type="button">Показать логи</button>
+        <button id="btnShowStats" class="modal-action" type="button">Показать статистику</button>
         </div>
       </div>
     </div>
@@ -165,6 +166,46 @@
         <div id="logList" class="log-list"></div>
         <button id="btnClearLogs" class="modal-action muted" type="button">Очистить логи</button>
       </div>
+    </div>
+  </div>
+
+  <div id="overlayStats" class="overlay overlay-stats hidden">
+    <div class="modal modal-stats" role="dialog" aria-labelledby="statsTitle">
+      <button id="closeStats" class="modal-close" type="button" aria-label="Закрыть"></button>
+      <div class="stats-top">
+        <div class="stats-head">
+          <h2 id="statsTitle">Статистика</h2>
+          <span id="statsLive" class="stats-live"><i></i>live</span>
+        </div>
+        <p class="modal-lead">Пакеты на портах применённых фильтров Zapret</p>
+        <div class="stats-cards">
+          <div class="stats-card">
+            <span id="statsTotal">0</span>
+            <small>всего</small>
+          </div>
+          <div class="stats-card">
+            <span id="statsRate">0</span>
+            <small>в секунду</small>
+          </div>
+          <div class="stats-card">
+            <span id="statsTCP">0</span>
+            <small>TCP</small>
+          </div>
+          <div class="stats-card">
+            <span id="statsUDP">0</span>
+            <small>UDP</small>
+          </div>
+        </div>
+        <p id="statsFilters" class="stats-filters"></p>
+        <p id="statsError" class="stats-error hidden"></p>
+        <div class="stats-cols">
+          <span>Протокол</span>
+          <span>Порт</span>
+          <span>Поток</span>
+          <span>Пакеты</span>
+        </div>
+      </div>
+      <div id="statsList" class="stats-list"></div>
     </div>
   </div>
 
