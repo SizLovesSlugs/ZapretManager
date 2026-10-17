@@ -182,12 +182,14 @@ func TestAllGamesV1(t *testing.T) {
 	if strings.Contains(joined, "/opt/zapret") || strings.Contains(joined, "hopbyhop") {
 		t.Fatalf("linux-only args: %s", joined)
 	}
-	if strings.Contains(joined, "repeats") || strings.Contains(joined, "autottl") || strings.Contains(joined, "quic_initial") {
-		t.Fatalf("other games must keep the openwrt profile: %s", joined)
+	if strings.Contains(joined, "quic_initial") {
+		t.Fatalf("all games keeps stun.bin, not the quic fake: %s", joined)
 	}
 	for _, want := range []string{
 		"--dpi-desync=fake",
-		"--dpi-desync-cutoff=d2",
+		"--dpi-desync-autottl=6",
+		"--dpi-desync-repeats=12",
+		"--dpi-desync-cutoff=n4",
 		"--dpi-desync-any-protocol=1",
 		"--dpi-desync=multisplit",
 		"--dpi-desync-cutoff=n5",

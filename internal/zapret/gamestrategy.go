@@ -53,7 +53,9 @@ var builtinGameStrategies = []GameStrategy{
 		Exclusive:      true,
 		FakeUDP:        stunBin,
 		Desync:         "fake",
-		Cutoff:         "d2",
+		AutoTTL:        "6",
+		Repeats:        12,
+		Cutoff:         "n4",
 		KeepProfile:    true,
 		TCPDesync:      "multisplit",
 		TCPCutoff:      "n5",
@@ -368,6 +370,15 @@ func appendExplicitUDP(args []string, root string, g GameStrategy) []string {
 		"--filter-udp="+g.UDPPorts,
 		"--dpi-desync="+g.Desync,
 	)
+	if g.TTL != "" {
+		out = append(out, "--dpi-desync-ttl="+g.TTL)
+	}
+	if g.AutoTTL != "" {
+		out = append(out, "--dpi-desync-autottl="+g.AutoTTL)
+	}
+	if g.Repeats > 0 {
+		out = append(out, "--dpi-desync-repeats="+strconv.Itoa(g.Repeats))
+	}
 	if g.Cutoff != "" {
 		out = append(out, "--dpi-desync-cutoff="+g.Cutoff)
 	}
