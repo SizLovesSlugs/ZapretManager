@@ -220,6 +220,42 @@ func TestAllGamesV1(t *testing.T) {
 	}
 }
 
+func TestInjectAllGamesWinws2(t *testing.T) {
+	g, ok := GameStrategyByID(AllGamesStrategyID)
+	if !ok {
+		t.Fatal("missing all games")
+	}
+	args := []string{
+		"--chdir",
+		"--wf-tcp-out=80,443",
+		"--wf-udp-out=443,19294-19344,50000-50100",
+		"--lua-desync=multisplit:pos=1",
+	}
+	out := InjectGameStrategy(args, `C:\Zapret`, g)
+	joined := strings.Join(out, " ")
+	if strings.Contains(joined, "--wf-udp=") || strings.Contains(joined, "--dpi-desync") {
+		t.Fatalf("winws2 must not get winws1 flags: %s", joined)
+	}
+	for _, want := range []string{
+		"--wf-udp-out=",
+		"--wf-tcp-out=",
+		"--filter-udp=" + allGamesUDP,
+		"--filter-tcp=",
+		"8903-8904",
+		"--out-range=-n4",
+		"--out-range=-n5",
+		"--lua-desync=fake:blob=stun:repeats=12:ip_autottl=6,1-32:ip6_autottl=6,1-32:payload=all",
+		"--lua-desync=multisplit:pos=1:seqovl=582:seqovl_pattern=stun",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %s in %s", want, joined)
+		}
+	}
+	if !portCSVCovers(argValue(out, "--wf-udp-out="), 7798) {
+		t.Fatalf("wf-udp-out lost game port: %s", argValue(out, "--wf-udp-out="))
+	}
+}
+
 func TestCoerceExclusiveTurnsOffSpecificGames(t *testing.T) {
 	got := CoerceExclusive(map[string]bool{
 		AllGamesStrategyID:          true,

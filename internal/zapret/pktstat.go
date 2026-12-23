@@ -97,6 +97,10 @@ func appliedFilterPorts(cmdline string) (tcp, udp []portRange) {
 			tcpF = append(tcpF, parsePortCSV(field[len("--filter-tcp="):])...)
 		case strings.HasPrefix(low, "--filter-udp="):
 			udpF = append(udpF, parsePortCSV(field[len("--filter-udp="):])...)
+		case strings.HasPrefix(low, "--wf-tcp-out="):
+			tcpW = append(tcpW, parsePortCSV(field[len("--wf-tcp-out="):])...)
+		case strings.HasPrefix(low, "--wf-udp-out="):
+			udpW = append(udpW, parsePortCSV(field[len("--wf-udp-out="):])...)
 		case strings.HasPrefix(low, "--wf-tcp="):
 			tcpW = append(tcpW, parsePortCSV(field[len("--wf-tcp="):])...)
 		case strings.HasPrefix(low, "--wf-udp="):
@@ -314,7 +318,7 @@ func StopPacketMonitor() {
 
 // PacketMonitorStats is the current snapshot.
 func PacketMonitorStats() PacketStats {
-	if !processRunning("winws.exe") {
+	if !anyWinwsRunning() {
 		st := pktMon.snapshot()
 		st.Running = false
 		if st.Error == "" {
@@ -368,7 +372,7 @@ func (m *packetMonitor) loop(stop <-chan struct{}, handle uintptr, done chan str
 			return
 		}
 		if time.Since(checked) > 300*time.Millisecond {
-			winwsUp = processRunning("winws.exe")
+			winwsUp = anyWinwsRunning()
 			checked = time.Now()
 		}
 		if !winwsUp {

@@ -55,8 +55,10 @@ func CleanupConflicts() ([]string, error) {
 	}
 
 	_ = killProcess("winws.exe")
+	_ = killProcess("winws2.exe")
 	_ = killProcess("goodbyedpi.exe")
 	waitProcessGone("winws.exe", 2*time.Second)
+	waitProcessGone("winws2.exe", 2*time.Second)
 	InvalidateServiceCache()
 	return removed, nil
 }
@@ -119,7 +121,8 @@ func winwsServiceNamesFromRegistry() []string {
 		if err != nil {
 			continue
 		}
-		if strings.Contains(strings.ToLower(img), "winws.exe") {
+		imgLower := strings.ToLower(img)
+		if strings.Contains(imgLower, "winws.exe") || strings.Contains(imgLower, "winws2.exe") {
 			out = append(out, name)
 		}
 	}

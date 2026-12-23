@@ -199,8 +199,14 @@ func InjectGameStrategies(args []string, root string, games []GameStrategy) []st
 	if len(groups) == 0 {
 		return args
 	}
-	out := mergeWfUDP(args, joinGameUDP(groups))
-	out = mergeWfTCP(out, joinGameTCP(groups))
+	var out []string
+	if usesWinws2(args) {
+		out = mergeWfPorts(args, "--wf-udp-out=", joinGameUDP(groups))
+		out = mergeWfPorts(out, "--wf-tcp-out=", joinGameTCP(groups))
+	} else {
+		out = mergeWfUDP(args, joinGameUDP(groups))
+		out = mergeWfTCP(out, joinGameTCP(groups))
+	}
 	for _, g := range groups {
 		out = appendGameDesync(out, root, g)
 	}
@@ -320,8 +326,26 @@ func mergeGameGroups(games []GameStrategy) []GameStrategy {
 	return out
 }
 
+func usesWinws2(args []string) bool {
+	for _, a := range args {
+		if strings.HasPrefix(a, "--wf-tcp-out=") || strings.HasPrefix(a, "--wf-udp-out=") || strings.HasPrefix(a, "--lua-desync=") || a == "--chdir" {
+			return true
+		}
+	}
+	return false
+}
+
 func appendGameDesync(args []string, root string, g GameStrategy) []string {
 	g = g.normalized()
+	if usesWinws2(args) {
+		if g.UDPPorts != "" {
+			args = appendWinws2UDP(args, g)
+		}
+		if g.TCPPorts != "" {
+			args = appendWinws2TCP(args, g)
+		}
+		return args
+	}
 	if g.UDPPorts != "" {
 		if g.KeepProfile {
 			args = appendExplicitUDP(args, root, g)
@@ -387,6 +411,99 @@ func appendExplicitUDP(args []string, root string, g GameStrategy) []string {
 		out = append(out, "--dpi-desync-fake-unknown-udp="+filepath.Join(BinDir(root), g.FakeUDP))
 	}
 	return out
+}
+
+func appendWinws2UDP(args []string, g GameStrategy) []string {
+	out := append(args,
+		"--new",
+		"--filter-udp="+g.UDPPorts,
+	)
+	if g.Cutoff != "" {
+		out = append(out, "--out-range=-"+g.Cutoff)
+	}
+	out = append(out, "--payload=all", "--lua-desync="+winws2Fake(g))
+	return out
+}
+
+func appendWinws2TCP(args []string, g GameStrategy) []string {
+	out := append(args, "--new", "--filter-tcp="+g.TCPPorts)
+	if g.TCPCutoff != "" {
+		out = append(out, "--out-range=-"+g.TCPCutoff)
+	}
+	out = append(out, "--payload=all")
+	desync := "multisplit"
+	if g.TCPDesync != "" && g.TCPDesync != "multisplit" {
+		desync = g.TCPDesync
+	}
+	if g.TCPSplitPos > 0 {
+		desync += ":pos=" + strconv.Itoa(g.TCPSplitPos)
+	}
+	if g.TCPSeqovl > 0 {
+		desync += ":seqovl=" + strconv.Itoa(g.TCPSeqovl)
+	}
+	if g.TCPPattern != "" {
+		desync += ":seqovl_pattern=" + blobName(g.TCPPattern)
+	}
+	return append(out, "--lua-desync="+desync)
+}
+
+func winws2Fake(g GameStrategy) string {
+	desync := "fake:blob=" + blobName(g.FakeUDP)
+	if g.Repeats > 0 {
+		desync += ":repeats=" + strconv.Itoa(g.Repeats)
+	}
+	if g.AutoTTL != "" {
+		attl := winws2AutoTTL(g.AutoTTL)
+		desync += ":ip_autottl=" + attl + ":ip6_autottl=" + attl
+	}
+	if g.TTL != "" {
+		desync += ":ip_ttl=" + g.TTL + ":ip6_ttl=" + g.TTL
+	}
+	return desync + ":payload=all"
+}
+
+// winws2 requires autottl as delta,min-max. A bare winws1 value such as "6" is delta 6.
+func winws2AutoTTL(v string) string {
+	v = strings.TrimSpace(v)
+	if strings.Contains(v, ",") || strings.Contains(v, ":") {
+		return strings.ReplaceAll(v, ":", ",")
+	}
+	return v + ",1-32"
+}
+
+func blobName(file string) string {
+	switch strings.ToLower(filepath.Base(file)) {
+	case "stun.bin":
+		return "stun"
+	case "stun2.bin":
+		return "stun2"
+	case "quic_initial_www_google_com.bin":
+		return "quic_google"
+	case "quic_initial_www_google_com_2.bin":
+		return "quic_google2"
+	case "quic_initial_www_google_com_3.bin":
+		return "quic_google3"
+	case "tls_clienthello_www_google_com.bin":
+		return "tls_google"
+	case "tls_clienthello_www_google_com_2.bin":
+		return "tls_google2"
+	case "tls_clienthello_www_google_com_3.bin":
+		return "tls_google3"
+	case "tls_clienthello_max_ru.bin":
+		return "tls_onetrust"
+	case "tls_clienthello_www_sferum_ru.bin":
+		return "tls_sferum"
+	case "active_game_udp.bin":
+		return "ACTIVE_GAME"
+	case "active_discord_udp.bin":
+		return "ACTIVE_DISCORD"
+	default:
+		name := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
+		if name == "" {
+			return "stun"
+		}
+		return name
+	}
 }
 
 func appendExplicitTCP(args []string, root string, g GameStrategy) []string {

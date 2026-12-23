@@ -44,7 +44,16 @@ func ListsDir(root string) string { return filepath.Join(root, "lists") }
 func UtilsDir(root string) string { return filepath.Join(root, "utils") }
 
 func WinwsPath(root string) string {
+	v2 := filepath.Join(BinDir(root), "winws2.exe")
+	if _, err := os.Stat(v2); err == nil {
+		return v2
+	}
 	return filepath.Join(BinDir(root), "winws.exe")
+}
+
+func winws2Installed(root string) bool {
+	_, err := os.Stat(filepath.Join(BinDir(root), "winws2.exe"))
+	return err == nil
 }
 
 func ServiceBat(root string) string {
@@ -56,7 +65,10 @@ func GameFilterFlag(root string) string {
 }
 
 func IsInstalled(root string) bool {
-	_, err := os.Stat(WinwsPath(root))
+	if winws2Installed(root) {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(BinDir(root), "winws.exe"))
 	return err == nil
 }
 

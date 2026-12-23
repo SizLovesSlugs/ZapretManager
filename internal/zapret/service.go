@@ -66,13 +66,13 @@ func queryService() ServiceState {
 	st := ServiceState{Status: "missing"}
 	m, err := mgr.Connect()
 	if err != nil {
-		st.Winws = processRunning("winws.exe")
+		st.Winws = anyWinwsRunning()
 		return st
 	}
 	defer m.Disconnect()
 	s, err := m.OpenService(ServiceName)
 	if err != nil {
-		st.Winws = processRunning("winws.exe")
+		st.Winws = anyWinwsRunning()
 		return st
 	}
 	defer s.Close()
@@ -81,7 +81,7 @@ func queryService() ServiceState {
 	status, err := s.Query()
 	if err != nil {
 		st.Status = "unknown"
-		st.Winws = processRunning("winws.exe")
+		st.Winws = anyWinwsRunning()
 		return st
 	}
 	st.Status = stateName(status.State)
@@ -89,7 +89,7 @@ func queryService() ServiceState {
 		st.Winws = true
 		return st
 	}
-	st.Winws = processRunning("winws.exe")
+	st.Winws = anyWinwsRunning()
 	return st
 }
 
@@ -250,6 +250,8 @@ func summarizeWinwsArgs(args []string) string {
 		switch {
 		case strings.HasPrefix(a, "--wf-udp="):
 			wfUDP = append(wfUDP, strings.TrimPrefix(a, "--wf-udp="))
+		case strings.HasPrefix(a, "--wf-udp-out="):
+			wfUDP = append(wfUDP, strings.TrimPrefix(a, "--wf-udp-out="))
 		case strings.HasPrefix(a, "--filter-udp="):
 			filters = append(filters, strings.TrimPrefix(a, "--filter-udp="))
 		case a == "--new":
@@ -279,7 +281,7 @@ func confirmServiceStayedUp(s *mgr.Service) error {
 				}
 				return fmt.Errorf("winws завершился сразу после запуска (статус %s). Часто это слишком широкий UDP-фильтр WinDivert или битая командная строка", stateName(st.State))
 			}
-			if !processRunning("winws.exe") {
+			if !anyWinwsRunning() {
 				return fmt.Errorf("служба числится running, но процесс winws.exe уже нет")
 			}
 			return nil
@@ -310,8 +312,7 @@ func StopService() error {
 	defer m.Disconnect()
 	s, err := m.OpenService(ServiceName)
 	if err != nil {
-		_ = killProcess("winws.exe")
-		waitProcessGone("winws.exe", 2*time.Second)
+		stopWinwsProcesses()
 		InvalidateServiceCache()
 		return nil
 	}
@@ -324,8 +325,7 @@ func StopService() error {
 func stopServiceHandle(s *mgr.Service) {
 	status, err := s.Control(svc.Stop)
 	if err != nil {
-		_ = killProcess("winws.exe")
-		waitProcessGone("winws.exe", 2*time.Second)
+		stopWinwsProcesses()
 		return
 	}
 	deadline := time.Now().Add(8 * time.Second)
@@ -337,9 +337,11 @@ func stopServiceHandle(s *mgr.Service) {
 		}
 	}
 	if status.State != svc.Stopped {
-		_ = killProcess("winws.exe")
+		stopWinwsProcesses()
+	} else {
+		waitProcessGone("winws.exe", 2*time.Second)
+		waitProcessGone("winws2.exe", 2*time.Second)
 	}
-	waitProcessGone("winws.exe", 2*time.Second)
 }
 
 func serviceCmdLine(exepath string, args []string) string {
@@ -370,8 +372,7 @@ func RemoveService(removeDriver bool) error {
 		_ = s.Delete()
 		s.Close()
 	}
-	_ = killProcess("winws.exe")
-	waitProcessGone("winws.exe", 2*time.Second)
+	stopWinwsProcesses()
 	if removeDriver {
 		for _, name := range winDivertNames {
 			_ = stopAndDeleteService(m, name)
@@ -490,6 +491,17 @@ func waitServiceDeleted(m *mgr.Mgr, name string, d time.Duration) {
 		s.Close()
 		time.Sleep(40 * time.Millisecond)
 	}
+}
+
+func anyWinwsRunning() bool {
+	return processRunning("winws.exe") || processRunning("winws2.exe")
+}
+
+func stopWinwsProcesses() {
+	_ = killProcess("winws.exe")
+	_ = killProcess("winws2.exe")
+	waitProcessGone("winws.exe", 2*time.Second)
+	waitProcessGone("winws2.exe", 2*time.Second)
 }
 
 func waitProcessGone(name string, d time.Duration) {

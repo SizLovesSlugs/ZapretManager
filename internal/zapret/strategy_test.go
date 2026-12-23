@@ -93,6 +93,41 @@ func TestDataRoot(t *testing.T) {
 	}
 }
 
+const sampleWinws2Bat = `@echo off
+set "BIN=%~dp0bin\"
+set "LISTS=%~dp0lists\"
+set "LUA=%~dp0lua\"
+start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,443,%GameFilterTCP% --wf-udp-out=443,%GameFilterUDP% %YoutubeWSOptions% ^
+--lua-init=@"%LUA%blobs.lua" ^
+%YoutubeWSProfile% ^
+--filter-tcp=443 --hostlist="%LISTS%list-general.txt" --payload=tls_client_hello --lua-desync=multisplit:pos=1
+`
+
+func TestParseWinws2Args(t *testing.T) {
+	root := t.TempDir()
+	args, err := ParseWinwsArgsContent(sampleWinws2Bat, root, DisabledGameFilter())
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	if args[0] != "--chdir" {
+		t.Fatalf("winws2 must start with --chdir: %s", joined)
+	}
+	if !strings.Contains(joined, "--wf-tcp-out=80,443,12") {
+		t.Fatalf("tcp filter: %s", joined)
+	}
+	lua := filepath.Join(root, "lua") + string(os.PathSeparator) + "blobs.lua"
+	if !strings.Contains(joined, lua) {
+		t.Fatalf("lua path: %s", joined)
+	}
+	if !strings.Contains(joined, "GooglevideoWS") || !strings.Contains(joined, "wssize-retry.lua") {
+		t.Fatalf("youtube ws default missing: %s", joined)
+	}
+	if strings.Contains(joined, "%LUA%") || strings.Contains(joined, "%YoutubeWS") || strings.Contains(joined, "^") {
+		t.Fatalf("unexpanded: %s", joined)
+	}
+}
+
 func TestLocalVersion(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "service.bat")
